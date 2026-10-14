@@ -1,0 +1,1446 @@
+<!DOCTYPE html>
+<!--
+=====================================================================
+ SANCTUARY — a safe, privacy-first social app (prototype)
+ Single file: HTML + CSS + Vanilla JavaScript. No libraries.
+=====================================================================
+ "Sanctuary" means a safe, protected place. The name is set once, in the
+ BRAND constant near the top of the script. Change it there to rename the app.
+
+ WHAT THIS IS
+ A multi-page static social network that runs fully in the browser.
+ No backend, database or API. Accounts, posts, comments, follows and
+ private notes are saved in this browser's localStorage only.
+
+ HOW TO RUN
+ Double-click this file. It works offline. Nothing to install.
+
+ "PAGES" (hash router: each page is a route)
+   #/               Home (overview)         -> index.html
+   #/login          Log in                  -> pages/login.html
+   #/signup         Sign up                 -> pages/signup.html
+   #/feed           Main feed               -> pages/feed.html
+   #/explore        Search people and posts -> pages/explore.html
+   #/vault          Private notes           -> pages/vault.html
+   #/profile/:name  Profile                 -> pages/profile.html
+   #/settings       Privacy center          -> pages/settings.html
+   #/about          About us                -> pages/about.html
+   #/docs           Documentation           -> pages/docs.html
+   anything else    404
+
+ FILE MAP (search for the numbered banners)
+   <style>  = src/css/style.css
+   <script> = src/js/main.js, in sections:
+     1 Config   2 Helpers   3 Storage   4 Data layer   5 Security
+     6 UI helpers   7 Page templates   8 Actions & forms   9 Router
+
+ SECURITY / PRIVACY
+  - Content-Security-Policy blocks every outside connection.
+  - No external fonts, scripts, images or analytics.
+  - Passwords: random salt + PBKDF2-SHA256 hash (never stored as text).
+  - All user text is HTML-escaped before display (anti-XSS).
+  HONEST LIMIT: localStorage is not encrypted. Prototype only.
+=====================================================================
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sanctuary</title>
+<meta name="description" content="Sanctuary is a safe, privacy-first social app prototype. Everything stays in your browser.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2314101C'/%3E%3Cpath d='M24 20.5A11 11 0 1 1 13.5 6a9 9 0 0 0 10.5 14.5z' fill='%23FFB38A'/%3E%3C/svg%3E">
+
+<style>
+/* =====================================================================
+   src/css/style.css
+   1 Tokens · 2 Base · 3 Controls · 4 Shell (sidebar/topbar)
+   5 Home · 6 Auth · 7 Feed & posts · 8 Profile · 9 Settings & Vault
+   10 Docs · 11 Dialog & toasts · 12 Responsive
+   ===================================================================== */
+
+/* 1. TOKENS — dark "dusk" theme by default, light theme override */
+:root{
+  --bg:#14101C; --side:#100C17; --panel:#1C1727; --panel-2:#251F35; --line:#322A45;
+  --text:#F1ECF7; --muted:#A59BB8;
+  --accent:#FFB38A; --accent-ink:#2A1306;
+  --hi:#B9A2FF; --good:#7EE0B0; --bad:#FF7B8A; --focus:#FFB38A;
+  --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --display:ui-rounded,"SF Pro Rounded","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  color-scheme:dark;
+}
+:root[data-theme="light"]{
+  --bg:#F3F2F8; --side:#FFFFFF; --panel:#FFFFFF; --panel-2:#ECEAF4; --line:#DDDAEA;
+  --text:#1D1830; --muted:#655F7A;
+  --accent:#FFAA7A; --accent-ink:#2A1306;
+  --hi:#5638C8; --good:#187A52; --bad:#BE3547; --focus:#5638C8;
+  color-scheme:light;
+}
+
+/* 2. BASE */
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 var(--font)}
+h1,h2,h3{font-family:var(--display);font-weight:800;letter-spacing:-.02em;line-height:1.12;margin:0 0 .5em}
+h1{font-size:clamp(1.8rem,3.5vw,2.4rem)}
+h2{font-size:1.3rem}
+h3{font-size:1.05rem}
+p{margin:0 0 1em}
+a{color:var(--hi)}
+small{color:var(--muted)}
+.muted{color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:12px;top:-60px;background:var(--accent);color:var(--accent-ink);padding:10px 16px;border-radius:10px;z-index:100;font-weight:700}
+.skip:focus{top:12px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:6px}
+.ico{width:20px;height:20px;flex:none}
+[hidden]{display:none!important}
+main:focus,h1:focus{outline:none}
+
+/* 3. CONTROLS */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:700;padding:10px 18px;border-radius:12px;border:1.5px solid transparent;cursor:pointer;text-decoration:none;line-height:1.2;transition:background .15s,border-color .15s,transform .1s}
+.btn:active{transform:translateY(1px)}
+.btn.sm{padding:6px 12px;font-size:.9rem;border-radius:10px}
+.btn-primary{background:var(--accent);color:var(--accent-ink)}
+.btn-primary:hover{filter:brightness(1.06)}
+.btn-ghost{background:transparent;color:var(--text);border-color:var(--line)}
+.btn-ghost:hover{border-color:var(--muted)}
+.btn-danger{background:var(--bad);color:#1a0509}
+.btn-danger-ghost{background:transparent;color:var(--bad);border-color:var(--bad)}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+.icon-btn{background:none;border:0;color:var(--muted);cursor:pointer;padding:7px;border-radius:10px;display:inline-flex}
+.icon-btn:hover{color:var(--text);background:var(--panel-2)}
+.icon-btn.danger:hover{color:var(--bad)}
+.stack{display:grid;gap:16px}
+.field{display:grid;gap:6px}
+.field>label{font-weight:600}
+.field small{font-size:.85rem}
+input[type=text],input[type=password],input[type=search],textarea,select{width:100%;font:inherit;color:var(--text);background:var(--bg);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px}
+input:hover,textarea:hover,select:hover{border-color:var(--muted)}
+textarea{resize:vertical;min-height:84px}
+.pw-wrap{position:relative}
+.pw-wrap input{padding-right:70px}
+.pw-wrap button{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--hi);font:inherit;font-weight:600;cursor:pointer;padding:6px 8px;border-radius:8px}
+.error{color:var(--bad);font-weight:600;margin:0}
+.error:empty{display:none}
+.check{display:flex;align-items:flex-start;gap:10px}
+.check input{margin-top:5px;width:18px;height:18px;accent-color:var(--hi)}
+.meter{height:6px;background:var(--panel-2);border-radius:99px;overflow:hidden}
+.meter span{display:block;height:100%;width:0;background:var(--bad);transition:width .2s,background .2s}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px}
+
+/* 4. SHELL — sidebar + topbar + content (+ optional right rail) */
+.shell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;background:var(--side);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:4px;overflow:auto}
+.brand{display:inline-flex;align-items:center;gap:10px;font-family:var(--display);font-weight:800;font-size:1.45rem;letter-spacing:-.03em;color:var(--text);text-decoration:none}
+.side .brand{padding:0 10px 18px}
+.logo{width:32px;height:32px;flex:none}
+.nav-group{display:grid;gap:2px;padding:10px 0;border-top:1px solid var(--line)}
+.nav-group:first-of-type{border-top:0;padding-top:0}
+.navlink{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;color:var(--muted);text-decoration:none;font-weight:600;background:none;border:0;font:inherit;font-weight:600;cursor:pointer;width:100%;text-align:left;border-left:3px solid transparent}
+.navlink:hover{background:var(--panel);color:var(--text)}
+.navlink.active{background:var(--panel-2);color:var(--text);border-left-color:var(--accent)}
+.navlink.active .ico{color:var(--accent)}
+.side .grow{flex:1}
+.status{display:flex;align-items:center;gap:10px;margin:8px 4px 0;padding:12px;border:1px solid var(--line);border-radius:14px;font-size:.85rem;color:var(--muted);line-height:1.35}
+.status strong{display:block;color:var(--text)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--good);flex:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--good) 22%,transparent)}
+.stage{min-width:0;display:flex;flex-direction:column}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px clamp(16px,3vw,36px);padding-top:max(14px,env(safe-area-inset-top));background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.crumb{display:flex;align-items:center;gap:8px;color:var(--muted);min-width:0}
+.crumb strong{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb a{color:var(--muted);text-decoration:none}
+.top .brand{display:none;font-size:1.2rem}
+.top-actions{display:flex;align-items:center;gap:8px}
+.user-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;border:1px solid var(--line);border-radius:99px;color:var(--text);text-decoration:none;font-weight:600;font-size:.92rem}
+.user-chip:hover{border-color:var(--muted)}
+.body{display:block;padding:clamp(18px,3vw,36px)}
+.body.with-rail{display:grid;grid-template-columns:minmax(0,660px) 290px;gap:28px;justify-content:center;align-items:start}
+.main{display:grid;gap:16px;align-content:start;min-width:0;max-width:780px;margin:0 auto;width:100%}
+.main.wide{max-width:1080px}
+.with-rail .main{max-width:none;margin:0}
+.rail{position:sticky;top:84px;display:grid;gap:16px;align-content:start}
+.page-title{margin:0}
+.mini-foot{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:.88rem;padding-top:20px;margin-top:12px;border-top:1px solid var(--line)}
+.mini-foot a{color:var(--muted)}
+.tabbar{display:none}
+
+/* 5. HOME */
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:clamp(24px,5vw,64px);align-items:center;padding:clamp(8px,3vw,32px) 0 28px}
+.pill{display:inline-flex;align-items:center;gap:10px;padding:6px 14px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:.9rem;margin:0 0 20px}
+.pill strong{color:var(--text)}
+.hero h1{font-size:clamp(2.4rem,5.4vw,4.1rem);letter-spacing:-.04em;margin-bottom:.4em}
+.lead{font-size:1.15rem;color:var(--muted);max-width:34em}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
+.flow{padding:22px;margin:0}
+.flow svg{width:100%;height:auto;display:block}
+.flow figcaption{color:var(--muted);font-size:.92rem;margin-top:12px}
+.flow .box{fill:var(--panel-2);stroke:var(--hi);stroke-width:2}
+.flow .lines{stroke:var(--muted);stroke-width:3;stroke-linecap:round}
+.flow .path{stroke:var(--accent);stroke-width:3;stroke-dasharray:6 6;fill:none;animation:flow 1.2s linear infinite}
+.flow .cloud{fill:none;stroke:var(--muted);stroke-width:2.5;stroke-dasharray:4 5;opacity:.6}
+.flow .stop{fill:var(--bad)}
+.flow text{fill:var(--muted);font:600 13px var(--font)}
+@keyframes flow{to{stroke-dashoffset:-24}}
+.features{display:grid;grid-template-columns:1fr 1fr;gap:0 clamp(24px,5vw,56px)}
+.feature{display:grid;grid-template-columns:36px 1fr;gap:2px 14px;padding:20px 0;border-top:1px solid var(--line)}
+.feature .ico{grid-row:1 / span 2;color:var(--accent);margin-top:3px;width:24px;height:24px}
+.feature h3{margin:0}
+.feature p{margin:0;color:var(--muted)}
+.cta{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;padding:clamp(24px,4vw,40px);margin-top:28px;background:linear-gradient(120deg,var(--panel-2),var(--panel))}
+.cta h2{margin:0}
+.note{font-size:.9rem;color:var(--muted)}
+.prose{max-width:720px}
+.prose h2{margin-top:1.8em}
+.prose ul,.prose ol{padding-left:1.2em}
+.prose li{margin-bottom:.45em}
+blockquote.quote{margin:1.6em 0;padding:2px 0 2px 18px;border-left:4px solid var(--accent);font-family:var(--display);font-size:1.25rem;font-weight:700}
+blockquote.quote cite{display:block;font:400 .9rem var(--font);color:var(--muted);margin-top:4px}
+details{border-top:1px solid var(--line);padding:14px 0}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:700}
+details p{margin:10px 0 0;color:var(--muted)}
+
+/* 6. AUTH */
+.auth{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);overflow:hidden;max-width:900px;margin:0 auto;width:100%}
+.auth-side{background:var(--panel-2);padding:clamp(22px,3vw,40px);border-right:1px solid var(--line)}
+.auth-side ul{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:18px}
+.auth-side li{display:grid;grid-template-columns:24px 1fr;gap:12px;color:var(--muted)}
+.auth-side li strong{display:block;color:var(--text)}
+.auth-side .ico{color:var(--accent);margin-top:2px}
+.auth-form{padding:clamp(22px,3vw,40px)}
+.auth-form .alt{margin:18px 0 0}
+
+/* 7. FEED & POSTS */
+.composer{display:grid;grid-template-columns:44px 1fr;gap:14px;padding:16px}
+.composer textarea{border:0;padding:6px 0;background:transparent;min-height:72px;font-size:1.05rem}
+.composer textarea:focus-visible{outline:none}
+.composer:focus-within{border-color:var(--hi)}
+.composer-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;border-top:1px solid var(--line);padding-top:12px}
+.composer-bar select{width:auto;padding:6px 10px;font-size:.9rem}
+.composer-bar .check{align-items:center;font-size:.92rem}
+.composer-bar .check input{margin:0}
+.count{margin-left:auto;color:var(--muted);font-size:.85rem;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:14px;width:max-content}
+.tabs button{font:inherit;font-weight:600;padding:7px 16px;border-radius:10px;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--panel-2);color:var(--text)}
+.feed{display:grid;gap:14px}
+.post{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;padding:16px 18px}
+.post-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.post-head .name{font-weight:700;color:var(--text);text-decoration:none}
+.post-head a.name:hover{text-decoration:underline}
+.sub{color:var(--muted);font-size:.88rem}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:.78rem;font-weight:600;color:var(--muted);border:1px solid var(--line);padding:1px 8px;border-radius:99px}
+.chip .ico{width:13px;height:13px}
+.spacer{margin-left:auto}
+.post-body{margin:4px 0 6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.03rem}
+.post-actions{display:flex;gap:4px;margin-left:-10px}
+.act{display:inline-flex;align-items:center;gap:6px;background:none;border:0;font:inherit;color:var(--muted);padding:6px 10px;border-radius:99px;cursor:pointer;font-variant-numeric:tabular-nums}
+.act:hover{background:var(--panel-2);color:var(--text)}
+.act[aria-pressed="true"]{color:var(--bad)}
+.act[aria-pressed="true"] .ico{fill:currentColor}
+.comments{border-top:1px solid var(--line);margin-top:8px;padding-top:12px;display:grid;gap:12px}
+.comment{display:grid;grid-template-columns:30px 1fr;gap:10px}
+.comment p{margin:0;overflow-wrap:anywhere}
+.comment .sub{display:flex;gap:10px}
+.comment-form{display:flex;gap:8px}
+.avatar{display:inline-grid;place-items:center;border-radius:50%;color:#fff;font-weight:700;flex:none;user-select:none}
+.avatar.anon{width:44px;height:44px;background:var(--panel-2);color:var(--muted)}
+.avatar.anon .ico{width:24px;height:24px}
+.empty{text-align:center;padding:40px 20px;color:var(--muted)}
+.empty h3{color:var(--text)}
+.more{justify-self:center}
+.person{display:flex;align-items:center;gap:12px;padding:10px 0}
+.person-name{display:flex;flex-direction:column;flex:1;min-width:0;text-decoration:none;color:var(--text);line-height:1.3}
+.person-name span{color:var(--muted);font-size:.88rem}
+.person-name strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel{padding:16px 18px}
+.panel h2{font-size:1.02rem;margin-bottom:6px}
+.device dl{margin:8px 0 0}
+.device dl>div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:.92rem}
+.device dt{color:var(--muted)}
+.device dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.device .head{display:flex;align-items:center;gap:10px}
+.device .head h2{margin:0}
+.tag-list{display:flex;flex-wrap:wrap;gap:8px}
+.tag-list a{background:var(--panel-2);padding:6px 12px;border-radius:99px;text-decoration:none;font-weight:600;color:var(--text)}
+.list-card{padding:4px 18px}
+.list-card .person+.person{border-top:1px solid var(--line)}
+
+/* 8. PROFILE */
+.profile{overflow:hidden}
+.banner{height:110px}
+.profile-body{padding:0 20px 20px;display:grid;gap:8px}
+.profile-top{display:flex;justify-content:space-between;align-items:flex-end;margin-top:-40px}
+.profile-top .avatar{border:4px solid var(--panel)}
+.profile h1{font-size:1.7rem;margin:0}
+.handle{color:var(--muted)}
+.bio{margin:4px 0;white-space:pre-line;overflow-wrap:anywhere}
+.stats{display:flex;gap:22px;flex-wrap:wrap;margin:4px 0 0;padding:0;list-style:none;color:var(--muted)}
+.stats strong{color:var(--text);font-variant-numeric:tabular-nums}
+.range-row{display:flex;align-items:center;gap:16px}
+.range-row input{flex:1;accent-color:var(--accent)}
+
+/* 9. SETTINGS & VAULT */
+.setting{padding:20px}
+.setting h2{font-size:1.15rem}
+.setting>p{color:var(--muted)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row>span{display:flex;flex-direction:column}
+.row small{font-size:.88rem}
+.row select{width:auto;min-width:160px}
+.switch{appearance:none;-webkit-appearance:none;width:46px;height:26px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;flex:none;border:0;transition:background .15s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+.switch:checked{background:var(--hi)}
+.switch:checked::after{transform:translateX(20px)}
+progress{width:100%;height:8px;accent-color:var(--accent)}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.note-card{padding:16px 18px;display:grid;gap:8px}
+.note-card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.note-card .meta{display:flex;align-items:center;gap:6px}
+.note-card .icon-btn[aria-pressed="true"]{color:var(--accent)}
+.note-card .icon-btn[aria-pressed="true"] .ico{fill:currentColor}
+
+/* 10. DOCS */
+.docs{display:grid;grid-template-columns:190px minmax(0,1fr);gap:40px}
+.docs nav{position:sticky;top:84px;align-self:start;display:grid;gap:6px;font-size:.95rem}
+.docs nav a{color:var(--muted);text-decoration:none;padding:3px 0}
+.docs nav a:hover{color:var(--text)}
+.docs section{margin-bottom:36px;scroll-margin-top:84px}
+.docs pre{background:var(--side);border:1px solid var(--line);padding:16px;border-radius:14px;overflow-x:auto;font-size:.88rem;line-height:1.5}
+.docs code{background:var(--panel-2);padding:1px 6px;border-radius:6px;font-size:.9em}
+.docs pre code{background:none;padding:0}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--panel-2);font-weight:700}
+
+/* 11. DIALOG & TOASTS */
+dialog{border:1px solid var(--line);border-radius:20px;padding:0;background:var(--panel);color:var(--text);width:min(480px,calc(100vw - 32px));box-shadow:0 24px 70px rgba(0,0,0,.5)}
+dialog::backdrop{background:rgba(6,4,12,.66)}
+.dlg-body{padding:24px;display:grid;gap:14px}
+.dlg-body h2{margin:0}
+.dlg-body p{margin:0;color:var(--muted)}
+.dlg-actions{display:flex;justify-content:flex-end;gap:10px}
+#toasts{position:fixed;right:16px;bottom:16px;display:grid;gap:8px;z-index:200;max-width:min(380px,calc(100vw - 32px))}
+.toast{background:var(--text);color:var(--bg);padding:12px 16px;border-radius:14px;font-weight:600;animation:pop .2s ease-out}
+.toast.error{background:var(--bad);color:#1a0509}
+@keyframes pop{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+
+/* 12. RESPONSIVE */
+@media (max-width:1180px){
+  .body.with-rail{grid-template-columns:minmax(0,1fr)}
+  .rail{display:none}
+}
+@media (max-width:860px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .side{display:none}
+  .top .brand{display:inline-flex}
+  .crumb .crumb-trail{display:none}
+  .hero,.features,.auth,.docs{grid-template-columns:1fr}
+  .auth-side{border-right:0;border-bottom:1px solid var(--line)}
+  .docs nav{position:static;grid-auto-flow:column;overflow-x:auto;gap:16px}
+  .body{padding-bottom:96px}
+  .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--side);border-top:1px solid var(--line);padding:6px 6px max(6px,env(safe-area-inset-bottom));justify-content:space-around}
+  .tabbar a{display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted);text-decoration:none;font-size:.72rem;font-weight:600;padding:6px 8px;border-radius:12px;min-width:58px}
+  .tabbar a.active{background:var(--panel-2);color:var(--text)}
+  .tabbar a.active .ico{color:var(--accent)}
+}
+@media (max-width:520px){
+  .composer{grid-template-columns:1fr}
+  .composer>.avatar{display:none}
+  .post{grid-template-columns:36px minmax(0,1fr);gap:10px}
+  .row{flex-direction:column;align-items:stretch}
+  .row select{width:100%}
+  .row .switch{align-self:flex-start}
+  .user-chip span{display:none}
+  .user-chip{padding:4px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+
+<body>
+<!-- Mount points. The router (section 9) renders pages into #root. -->
+<div id="root"></div>
+<div id="toasts" aria-live="polite" role="status"></div>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<noscript><p style="padding:24px">This app needs JavaScript. It works offline and sends nothing anywhere.</p></noscript>
+
+<script>
+/* =====================================================================
+   src/js/main.js
+   ===================================================================== */
+(() => {
+'use strict';
+
+/* ---------------------------------------------------------------------
+   1. CONFIG
+   --------------------------------------------------------------------- */
+const BRAND = 'Sanctuary';            // change this to rename the whole app
+const PREFIX = 'sanctuary:';          // every localStorage key starts with this
+const MAX_POST = 500;
+const MAX_BIO = 160;
+const MAX_NOTE = 2000;
+const PAGE_SIZE = 20;
+const QUOTA = 5 * 1024 * 1024;    // typical localStorage limit, for the meter
+const DEFAULT_SETTINGS = {
+  privateAccount: false,          // only followers see my public posts
+  discoverable: true,             // appear in Explore and suggestions
+  hideCounts: false,              // hide follower counts from others
+  defaultVisibility: 'public',    // public | followers | me
+  autoDeleteDays: 0               // 0 = never
+};
+
+// In-memory state (resets on reload)
+const App = { user: null, open: new Set(), feedTab: 'everyone', feedLimit: PAGE_SIZE, fails: {} };
+
+/* ---------------------------------------------------------------------
+   2. HELPERS
+   --------------------------------------------------------------------- */
+const $  = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+// Escape text before putting it into HTML. ALL user text goes through this.
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+const rid = () => { const a = new Uint8Array(8); crypto.getRandomValues(a); return hex(a); };
+
+function relTime(ts) {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60); if (m < 60) return m + ' min ago';
+  const h = Math.floor(m / 60); if (h < 24) return h + ' hr ago';
+  const d = Math.floor(h / 24); if (d < 7) return d + ' d ago';
+  const dt = new Date(ts);
+  return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: dt.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
+}
+const fmtDate = ts => new Date(ts).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+const fmtBytes = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+const initials = n => (n.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+
+// Inline SVG icons (no external files)
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+  feed: '<rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  vault: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V6M12 18v-2.5M8.5 12H6M18 12h-2.5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>',
+  book: '<path d="M5 4h9a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z"/><path d="M5 16a4 4 0 0 1 4-4h9"/>',
+  logout: '<path d="M9 21H5V3h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+  heart: '<path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z"/>',
+  comment: '<path d="M4 5h16v11H9l-5 4z"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  mask: '<path d="M3 8c3-2 6-2 9 0 3-2 6-2 9 0v3c0 4-3 7-5 7-2 0-3-2-4-2s-2 2-4 2c-2 0-5-3-5-7z"/><circle cx="8.5" cy="11.5" r="1"/><circle cx="15.5" cy="11.5" r="1"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  download: '<path d="M12 4v12m0 0-4-4m4 4 4-4M5 20h14"/>',
+  pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
+  moon: '<path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.3c2 .7 3.5 2.6 3.5 5.7"/>'
+};
+const icon = n => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+const logo = () => `<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--panel-2)"/><path d="M24 20.5A11 11 0 1 1 13.5 6a9 9 0 0 0 10.5 14.5z" fill="var(--accent)"/></svg>`;
+
+/* ---------------------------------------------------------------------
+   3. STORAGE — localStorage wrapper with in-memory fallback
+   --------------------------------------------------------------------- */
+function backend(kind) {
+  try { const s = window[kind], t = '__t__'; s.setItem(t, t); s.removeItem(t); return s; }
+  catch (e) {
+    const m = new Map();
+    return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); },
+      removeItem: k => { m.delete(k); }, key: i => [...m.keys()][i] ?? null, get length() { return m.size; } };
+  }
+}
+const LS = backend('localStorage'), SS = backend('sessionStorage');
+
+const store = {
+  get(k, fb) { try { const v = LS.getItem(PREFIX + k); return v === null ? fb : JSON.parse(v); } catch (e) { return fb; } },
+  set(k, v) { try { LS.setItem(PREFIX + k, JSON.stringify(v)); return true; } catch (e) { toast('Could not save. Browser storage is full or blocked.', 'error'); return false; } },
+  remove(k) { LS.removeItem(PREFIX + k); },
+  keys() { const o = []; for (let i = 0; i < LS.length; i++) { const k = LS.key(i); if (k && k.startsWith(PREFIX)) o.push(k); } return o; },
+  bytes() { return this.keys().reduce((n, k) => n + (k.length + (LS.getItem(k) || '').length) * 2, 0); },
+  clear() { this.keys().forEach(k => LS.removeItem(k)); }
+};
+
+// "Keep me logged in" -> localStorage. Otherwise sessionStorage (ends with the tab).
+const Session = {
+  get() { return SS.getItem(PREFIX + 'session') || store.get('session', null); },
+  set(id, remember) { this.clear(); remember ? store.set('session', id) : SS.setItem(PREFIX + 'session', id); },
+  clear() { SS.removeItem(PREFIX + 'session'); store.remove('session'); }
+};
+
+/* ---------------------------------------------------------------------
+   4. DATA LAYER
+   User: { id, username, displayName, bio, hue, createdAt, salt, hash, following[], settings{} }
+   Post: { id, authorId, text, createdAt, visibility, anon, likes[], comments[] }
+   Note: { id, userId, text, createdAt, pinned }   (private vault notes)
+   --------------------------------------------------------------------- */
+const DB = {
+  users: () => store.get('users', []), saveUsers: u => store.set('users', u),
+  posts: () => store.get('posts', []), savePosts: p => store.set('posts', p),
+  notes: () => store.get('notes', []), saveNotes: n => store.set('notes', n)
+};
+const userByName = n => DB.users().find(u => u.username.toLowerCase() === String(n).toLowerCase());
+// Usernames can contain any characters, so always encode them inside URLs.
+const profileHref = name => '#/profile/' + encodeURIComponent(name);
+function currentUser() { const id = Session.get(); return id ? (DB.users().find(u => u.id === id) || null) : null; }
+
+// Can `viewer` see post `p`?
+function canSee(p, viewer, users) {
+  if (viewer && p.authorId === viewer.id) return true;
+  const a = users.find(u => u.id === p.authorId);
+  if (!a) return false;
+  let vis = p.visibility;
+  if (vis === 'public' && a.settings.privateAccount && !p.anon) vis = 'followers';
+  if (vis === 'public') return true;
+  if (vis === 'followers') return !!viewer && viewer.following.includes(a.id);
+  return false;                                    // 'me' = author only
+}
+
+function purgeExpired(user) {
+  const days = user.settings.autoDeleteDays;
+  if (!days) return 0;
+  const cutoff = Date.now() - days * 864e5, posts = DB.posts();
+  const keep = posts.filter(p => !(p.authorId === user.id && p.createdAt < cutoff));
+  if (keep.length !== posts.length) DB.savePosts(keep);
+  return posts.length - keep.length;
+}
+
+// First run: add sample accounts so the feed isn't empty. They have no password.
+function seed() {
+  if (store.get('seeded', false)) return;
+  const now = Date.now(), H = 36e5;
+  const mk = (username, displayName, bio, hue, ageH) => ({ id: rid(), username, displayName, bio, hue, createdAt: now - ageH * H,
+    salt: '', hash: '!', demo: true, following: [], settings: { ...DEFAULT_SETTINGS } });
+  const [lia, ramon, tala, jun] = [
+    mk('lia', 'Lia Montes', 'Sketches, tea and long walks by the river.', 330, 900),
+    mk('ramon', 'Ramon Abad', 'IT student. Trying to think before I prompt.', 200, 620),
+    mk('tala', 'Tala Ferrer', 'Learning web dev one broken layout at a time.', 265, 300),
+    mk('jun', 'Jun Vidal', 'Open-source tinkerer with strong font opinions.', 150, 1400)
+  ];
+  lia.following = [ramon.id, tala.id]; ramon.following = [lia.id, jun.id];
+  tala.following = [lia.id, ramon.id, jun.id]; jun.following = [tala.id];
+  const post = (a, text, ageH, likes = [], comments = [], extra = {}) => ({ id: rid(), authorId: a.id, text, createdAt: now - ageH * H,
+    visibility: 'public', anon: false, likes: likes.map(u => u.id), comments, ...extra });
+  const c = (a, text, ageH) => ({ id: rid(), authorId: a.id, text, createdAt: now - ageH * H });
+  DB.saveUsers([lia, ramon, tala, jun]);
+  DB.savePosts([
+    post(lia, 'Rain on the roof, a blank page and no one to perform for. This is why I like writing offline. #quiet #sketchbook', 3, [ramon, tala], [c(ramon, 'Needed to read this today.', 2)]),
+    post(ramon, 'Asking a chatbot is not the same as understanding the answer. Write the first draft yourself. #thinking', 7, [lia, jun, tala], [c(tala, 'Learned this the hard way on my last project.', 6), c(jun, 'Debugging your own code teaches more.', 5)]),
+    post(tala, 'My CSS grid finally lines up. I am not saying how many tries it took. #webdev #learning', 12, [lia, ramon]),
+    post(jun, 'A good system font stack beats a 200 KB web font. Your readers and their data plans will thank you. #webdev #privacy', 30, [tala, ramon]),
+    post(lia, 'Some thoughts are only brave when nobody can trace them back to you.', 40, [ramon, tala], [], { anon: true }),
+    post(tala, 'Idea for the next lesson: a tiny app where everything stays in localStorage. Wait, that is this one. #privacy', 52, [jun])
+  ]);
+  store.set('seeded', true);
+}
+
+/* ---------------------------------------------------------------------
+   5. SECURITY — hashing and login throttling
+   --------------------------------------------------------------------- */
+async function hashPw(pw, salt) {
+  const enc = new TextEncoder();
+  try {
+    if (window.crypto && crypto.subtle) {
+      const key = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(salt), iterations: 150000, hash: 'SHA-256' }, key, 256);
+      return 'pbkdf2:' + hex(new Uint8Array(bits));
+    }
+  } catch (e) { /* use fallback */ }
+  let h = 5381; const s = salt + pw;                // weak fallback, prototype only
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return 'weak:' + (h >>> 0).toString(16);
+}
+function lockedFor(u) { const f = App.fails[u]; return f && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 1000) : 0; }
+function recordFail(u) { const f = App.fails[u] || (App.fails[u] = { count: 0, until: 0 }); if (++f.count >= 5) { f.until = Date.now() + 30000; f.count = 0; } }
+function pwScore(pw) {
+  let s = 0;
+  if (pw.length >= 8) s++; if (pw.length >= 12) s++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
+  if (/\d/.test(pw)) s++; if (/[^A-Za-z0-9]/.test(pw)) s++;
+  return Math.min(s, 4);
+}
+
+/* ---------------------------------------------------------------------
+   6. UI HELPERS
+   --------------------------------------------------------------------- */
+function toast(msg, type = 'info') {
+  const t = document.createElement('div'); t.className = 'toast ' + type; t.textContent = msg;
+  $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3600);
+}
+const dlg = $('#dlg');
+function openDialog(html) {
+  dlg.returnValue = ''; dlg.innerHTML = html;
+  if (!dlg.open) dlg.showModal();
+  const f = $('[autofocus]', dlg) || $('input,textarea,button', dlg); if (f) f.focus();
+}
+function confirmBox({ title, body, confirm = 'Confirm', danger = false }) {
+  return new Promise(resolve => {
+    openDialog(`<div class="dlg-body"><h2 id="dlg-title">${esc(title)}</h2><p>${esc(body)}</p>
+      <div class="dlg-actions"><button class="btn btn-ghost" data-action="dlg-close" data-value="cancel">Cancel</button>
+      <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-action="dlg-close" data-value="ok" autofocus>${esc(confirm)}</button></div></div>`);
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+  });
+}
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close('cancel'); });
+
+const avatar = (u, size = 40) => `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px;background:hsl(${u.hue} 45% 34%)" aria-hidden="true">${esc(initials(u.displayName))}</span>`;
+
+// Theme: 'dark' (default) | 'light' | 'system'
+const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : { matches: false };
+function applyTheme() {
+  const t = store.get('theme', 'dark');
+  document.documentElement.setAttribute('data-theme', t === 'system' ? (mq.matches ? 'light' : 'dark') : t);
+}
+if (mq.addEventListener) mq.addEventListener('change', () => { if (store.get('theme', 'dark') === 'system') applyTheme(); });
+
+// Real numbers shown in the "On this device" panel
+function outsideRequests() {
+  try {
+    return performance.getEntriesByType('resource').filter(e => {
+      if (/^(data|blob):/.test(e.name)) return false;
+      try { return new URL(e.name).origin !== location.origin; } catch (x) { return false; }
+    }).length;
+  } catch (e) { return 0; }
+}
+const cookieCount = () => (document.cookie ? document.cookie.split(';').length : 0);
+
+function deviceCard() {
+  return `<section class="card panel device" aria-labelledby="dev-h">
+    <div class="head"><span class="dot"></span><h2 id="dev-h">On this device</h2></div>
+    <dl>
+      <div><dt>Sent to servers</dt><dd>0 bytes</dd></div>
+      <div><dt>Outside requests</dt><dd>${outsideRequests()}</dd></div>
+      <div><dt>Cookies</dt><dd>${cookieCount()}</dd></div>
+      <div><dt>Saved here</dt><dd>${fmtBytes(store.bytes())}</dd></div>
+    </dl></section>`;
+}
+
+/* ---------------------------------------------------------------------
+   7. PAGE TEMPLATES — each returns { title, crumb, html, active, rail?, wide? }
+   --------------------------------------------------------------------- */
+
+/* ----- Shell: sidebar + topbar + content (+ right rail) ----- */
+function shell(page) {
+  const u = App.user, a = page.active;
+  const groups = [
+    [['home', 'Home', 'home', '#/'], ['feed', 'Feed', 'feed', '#/feed'], ['explore', 'Explore', 'search', '#/explore'],
+     ['vault', 'Vault', 'vault', '#/vault'], ['profile', 'Profile', 'user', u ? profileHref(u.username) : '#/profile']],
+    [['settings', 'Privacy center', 'shield', '#/settings']],
+    [['about', 'About us', 'info', '#/about'], ['docs', 'Docs', 'book', '#/docs']]
+  ];
+  const link = ([k, l, ic, href]) => `<a class="navlink${a === k ? ' active' : ''}" href="${href}" ${a === k ? 'aria-current="page"' : ''}>${icon(ic)}<span>${l}</span></a>`;
+  const tabs = (u ? [['feed', 'Feed', 'feed', '#/feed'], ['explore', 'Explore', 'search', '#/explore'], ['vault', 'Vault', 'vault', '#/vault'],
+    ['profile', 'Profile', 'user', profileHref(u.username)], ['settings', 'Privacy', 'shield', '#/settings']]
+    : [['home', 'Home', 'home', '#/'], ['feed', 'Feed', 'feed', '#/feed'], ['about', 'About', 'info', '#/about'], ['docs', 'Docs', 'book', '#/docs']])
+    .map(([k, l, ic, href]) => `<a href="${href}" class="${a === k ? 'active' : ''}" ${a === k ? 'aria-current="page"' : ''}>${icon(ic)}<span>${l}</span></a>`).join('');
+  const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+  const right = u
+    ? `<a class="user-chip" href="${esc(profileHref(u.username))}">${avatar(u, 30)}<span>${esc(u.displayName)}</span></a>
+       <button class="icon-btn" data-action="logout" aria-label="Log out">${icon('logout')}</button>`
+    : `<a class="btn btn-ghost sm" href="#/login">Log in</a><a class="btn btn-primary sm" href="#/signup">Sign up</a>`;
+  const rail = page.rail && u ? `<aside class="rail" aria-label="Side panel">${deviceCard()}${suggestions()}</aside>` : '';
+  return `<a class="skip" href="#main" data-action="skip">Skip to content</a>
+  <div class="shell">
+    <aside class="side">
+      <a class="brand" href="#/" aria-label="${BRAND} home">${logo()}<span>${BRAND}</span></a>
+      ${groups.map(g => `<nav class="nav-group" aria-label="Section">${g.map(link).join('')}</nav>`).join('')}
+      <div class="grow"></div>
+      <div class="status"><span class="dot"></span><span><strong>Local mode on</strong>${outsideRequests()} outside requests</span></div>
+    </aside>
+    <div class="stage">
+      <header class="top">
+        <a class="brand" href="#/" aria-label="${BRAND} home">${logo()}</a>
+        <div class="crumb"><span class="crumb-trail"><a href="#/">${BRAND}</a> /</span> <strong>${esc(page.crumb || page.title)}</strong></div>
+        <div class="top-actions">
+          <button class="icon-btn" data-action="toggle-theme" aria-label="${dark ? 'Switch to light theme' : 'Switch to dark theme'}">${icon('moon')}</button>${right}
+        </div>
+      </header>
+      <div class="body ${rail ? 'with-rail' : ''}">
+        <main id="main" tabindex="-1" class="main ${page.wide ? 'wide' : ''}">${page.html}
+          <footer class="mini-foot"><span>${BRAND} is a student prototype. Nothing leaves your browser.</span><a href="#/about">About</a><a href="#/docs">Docs</a></footer>
+        </main>${rail}
+      </div>
+    </div>
+    <nav class="tabbar" aria-label="Primary mobile">${tabs}</nav>
+  </div>`;
+}
+
+/* ----- Home ----- */
+function pageHome() {
+  const u = App.user, n = outsideRequests();
+  const feat = (ic, t, d) => `<div class="feature">${icon(ic)}<h3>${t}</h3><p>${d}</p></div>`;
+  return { title: 'Home', crumb: 'Overview', active: 'home', wide: true, html: `
+  <section class="hero">
+    <div>
+      <p class="pill"><span class="dot"></span>Running offline <strong>${n} outside requests</strong></p>
+      <h1>Say it here.<br>It stays here.</h1>
+      <p class="lead">${BRAND} is a social space where your posts, profile and private notes live in your own browser. No server, no tracking, and no AI reading over your shoulder.</p>
+      <div class="actions">
+        ${u ? '<a class="btn btn-primary" href="#/feed">Open your feed</a>' : '<a class="btn btn-primary" href="#/signup">Create your account</a><a class="btn btn-ghost" href="#/feed">Browse the feed</a>'}
+      </div>
+    </div>
+    <figure class="flow card">
+      <svg viewBox="0 0 440 250" role="img" aria-label="Diagram: a post moves from your device but is stopped before reaching any server">
+        <rect class="box" x="16" y="80" width="150" height="96" rx="16"/>
+        <line class="lines" x1="38" y1="108" x2="130" y2="108"/><line class="lines" x1="38" y1="128" x2="108" y2="128"/><line class="lines" x1="38" y1="148" x2="122" y2="148"/>
+        <text x="91" y="204" text-anchor="middle">Your device</text>
+        <path class="path" d="M170 128 H236"/>
+        <circle class="stop" cx="254" cy="128" r="14"/><path d="M248 122 l12 12 M260 122 l-12 12" stroke="#1a0509" stroke-width="3" stroke-linecap="round"/>
+        <path class="cloud" d="M340 160 h56 a24 24 0 0 0 2-47 a32 32 0 0 0-61-7 a26 26 0 0 0 3 54z"/>
+        <text x="368" y="204" text-anchor="middle">Server: none</text>
+      </svg>
+      <figcaption>A post goes from your device to storage on that same device. There is no server for it to travel to.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="f-h"><h2 id="f-h">What you can do here</h2>
+    <div class="features">
+      ${feat('feed', 'Share with the right people', 'Make each post public, followers-only or only-me.')}
+      ${feat('mask', 'Post without your name', 'Anonymous posts show "Anonymous" to everyone but you.')}
+      ${feat('vault', 'Keep a private vault', 'Write notes no one else can ever see, not even in search.')}
+      ${feat('clock', 'Let posts expire', 'Pick 7, 30 or 90 days and old posts delete themselves.')}
+      ${feat('users', 'Control your account', 'Private account, hidden counts and opt-out from Explore.')}
+      ${feat('download', 'Take it all with you', 'Download your data as one file, or delete your account.')}
+    </div>
+  </section>
+  <section class="card cta"><h2>Ready to try it?</h2>
+    ${u ? '<a class="btn btn-primary" href="#/feed">Open your feed</a>' : '<a class="btn btn-primary" href="#/signup">Create your account</a>'}</section>
+  <p class="note">Prototype note: data is saved in your browser's storage and is not encrypted. Don't reuse a password from elsewhere. See <a href="#/about">About us</a> for the limits.</p>` };
+}
+
+/* ----- Login ----- */
+function pageLogin(params) {
+  return { title: 'Log in', active: 'login', html: `
+  <div class="card auth">
+    <aside class="auth-side"><h2>Where your data lives</h2>
+      <ul>
+        <li>${icon('lock')}<span><strong>Your account</strong>In this browser's storage. Never uploaded.</span></li>
+        <li>${icon('shield')}<span><strong>Your password</strong>Only as a salted hash that can't be turned back into text.</span></li>
+        <li>${icon('globe')}<span><strong>Everything else</strong>We don't have it, because there is nowhere to send it.</span></li>
+      </ul></aside>
+    <section class="auth-form">
+      <h1>Log in</h1><p class="muted">Use the account you made on this device.</p>
+      <form data-form="login" data-next="${esc(params.get('next') || '')}" class="stack" novalidate>
+        <div class="field"><label for="l-user">Username</label>
+          <input id="l-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+        <div class="field"><label for="l-pw">Password</label>
+          <div class="pw-wrap"><input id="l-pw" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" data-action="toggle-pw" data-target="l-pw" aria-pressed="false">Show</button></div></div>
+        <label class="check"><input type="checkbox" name="remember"> Keep me logged in on this device</label>
+        <p class="error" role="alert" data-error></p>
+        <button class="btn btn-primary" type="submit">Log in</button>
+      </form>
+      <p class="alt">New here? <a href="#/signup">Create an account</a></p>
+      <p class="note">There is no password reset. With no server, nobody can reset it for you.</p>
+    </section>
+  </div>` };
+}
+
+/* ----- Signup ----- */
+function pageSignup() {
+  return { title: 'Sign up', active: 'login', html: `
+  <div class="card auth">
+    <aside class="auth-side"><h2>What you're agreeing to</h2>
+      <ul>
+        <li>${icon('user')}<span><strong>No email, no phone</strong>A username and a password are all it takes.</span></li>
+        <li>${icon('mask')}<span><strong>Anonymous posting</strong>Available on every post you write.</span></li>
+        <li>${icon('download')}<span><strong>Leave any time</strong>Export your data or delete your account from the Privacy center.</span></li>
+      </ul></aside>
+    <section class="auth-form">
+      <h1>Create your account</h1>
+      <form data-form="signup" class="stack" novalidate>
+        <div class="field"><label for="s-name">Display name</label>
+          <input id="s-name" name="displayName" type="text" maxlength="40" autocomplete="nickname" required>
+          <small>Shown on your profile. A nickname is fine.</small></div>
+        <div class="field"><label for="s-user">Username</label>
+          <input id="s-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          <small>Use any letters, numbers, symbols or spaces. There is no length limit.</small></div>
+        <div class="field"><label for="s-pw">Password</label>
+          <div class="pw-wrap"><input id="s-pw" name="password" type="password" autocomplete="new-password" data-strength required>
+          <button type="button" data-action="toggle-pw" data-target="s-pw" aria-pressed="false">Show</button></div>
+          <div class="meter" aria-hidden="true"><span id="pw-bar"></span></div>
+          <small id="pw-text">Use any characters you like. Longer is stronger.</small></div>
+        <div class="field"><label for="s-pw2">Confirm password</label>
+          <input id="s-pw2" name="confirm" type="password" autocomplete="new-password" required></div>
+        <label class="check"><input type="checkbox" name="consent"> I understand this is a prototype that saves data in this browser, unencrypted, and that passwords can't be reset.</label>
+        <p class="error" role="alert" data-error></p>
+        <button class="btn btn-primary" type="submit">Create account</button>
+      </form>
+      <p class="alt">Already have an account? <a href="#/login">Log in</a></p>
+    </section>
+  </div>` };
+}
+
+/* ----- Feed ----- */
+function feedPosts() {
+  const me = App.user, users = DB.users();
+  let list = DB.posts().filter(p => canSee(p, me, users));
+  if (App.feedTab === 'following') list = list.filter(p => p.authorId === me.id || me.following.includes(p.authorId));
+  return list.sort((a, b) => b.createdAt - a.createdAt);
+}
+function feedListHtml() {
+  const all = feedPosts(), users = DB.users(), me = App.user, shown = all.slice(0, App.feedLimit);
+  if (!shown.length) return App.feedTab === 'following'
+    ? `<div class="card empty"><h3>Nothing here yet</h3><p>Follow people to see their posts in this tab.</p><a class="btn btn-primary" href="#/explore">Find people</a></div>`
+    : `<div class="card empty"><h3>No posts yet</h3><p>Write the first one above.</p></div>`;
+  return shown.map(p => renderPost(p, users, me)).join('') +
+    (all.length > shown.length ? `<button class="btn btn-ghost more" data-action="load-more">Show more posts</button>` : '');
+}
+// Turn #tags into links. Text is escaped FIRST, so this is safe.
+const linkify = t => esc(t).replace(/(^|[\s(])#([\p{L}\p{N}_]{1,40})/gu,
+  (m, pre, tag) => `${pre}<a href="#/explore?q=${encodeURIComponent('#' + tag)}">#${tag}</a>`);
+const VIS = { public: ['globe', 'Public'], followers: ['users', 'Followers'], me: ['lock', 'Only me'] };
+
+function renderPost(p, users, me) {
+  const a = users.find(u => u.id === p.authorId), mine = me && p.authorId === me.id;
+  const liked = me && p.likes.includes(me.id), open = App.open.has(p.id), n = p.comments.length;
+  const av = p.anon ? `<span class="avatar anon" aria-hidden="true">${icon('mask')}</span>` : avatar(a || { hue: 0, displayName: '?' }, 44);
+  const name = p.anon ? `<span class="name">Anonymous</span>${mine ? '<span class="chip">Only you know this is yours</span>' : ''}`
+    : `<a class="name" href="${esc(profileHref(a ? a.username : ''))}">${esc(a ? a.displayName : 'Deleted user')}</a><span class="sub">@${esc(a ? a.username : 'deleted')}</span>`;
+  const vis = p.visibility !== 'public' ? `<span class="chip">${icon(VIS[p.visibility][0])}${VIS[p.visibility][1]}</span>` : '';
+  return `<article class="card post" data-post="${p.id}">
+    ${av}
+    <div>
+      <div class="post-head">${name}<span class="sub">${relTime(p.createdAt)}</span>${vis}
+        ${mine ? `<button class="icon-btn danger spacer" data-action="delete-post" data-id="${p.id}" aria-label="Delete this post">${icon('trash')}</button>` : ''}</div>
+      <p class="post-body">${linkify(p.text)}</p>
+      <div class="post-actions">
+        <button class="act" data-action="like" data-id="${p.id}" aria-pressed="${!!liked}" aria-label="${liked ? 'Unlike' : 'Like'}, ${p.likes.length} likes">${icon('heart')}<span>${p.likes.length}</span></button>
+        <button class="act" data-action="toggle-comments" data-id="${p.id}" aria-expanded="${open}" aria-label="Comments, ${n}">${icon('comment')}<span>${n}</span></button>
+      </div>
+      <section class="comments" aria-label="Comments" ${open ? '' : 'hidden'}>
+        ${p.comments.map(c => { const ca = users.find(u => u.id === c.authorId);
+          return `<div class="comment">${avatar(ca || { hue: 0, displayName: '?' }, 30)}<div>
+            <div class="sub"><strong style="color:var(--text)">${esc(ca ? ca.displayName : 'Deleted user')}</strong><span>${relTime(c.createdAt)}</span></div>
+            <p>${esc(c.text)}</p></div></div>`; }).join('')}
+        <form class="comment-form" data-form="comment" data-id="${p.id}">
+          <label class="sr" for="c-${p.id}">Write a comment</label>
+          <input type="text" id="c-${p.id}" name="text" maxlength="280" placeholder="Write a comment" autocomplete="off" required>
+          <button class="btn btn-ghost sm" type="submit">Reply</button>
+        </form>
+      </section>
+    </div></article>`;
+}
+
+function pageFeed() {
+  const me = App.user, dv = me.settings.defaultVisibility;
+  const opt = (v, l) => `<option value="${v}" ${dv === v ? 'selected' : ''}>${l}</option>`;
+  return { title: 'Feed', active: 'feed', rail: true, html: `
+  <h1 class="page-title">Feed</h1>
+  <form class="card composer" data-form="post">
+    ${avatar(me, 44)}
+    <div>
+      <label class="sr" for="post-text">What's on your mind?</label>
+      <textarea id="post-text" name="text" rows="3" maxlength="${MAX_POST}" placeholder="What's on your mind? Only the people you choose will see it."></textarea>
+      <div class="composer-bar">
+        <label><span class="sr">Who can see this post</span>
+          <select name="visibility" id="post-vis">${opt('public', 'Public')}${opt('followers', 'Followers only')}${opt('me', 'Only me')}</select></label>
+        <label class="check"><input type="checkbox" name="anon" id="post-anon"> Post anonymously</label>
+        <span class="count" id="post-count">0/${MAX_POST}</span>
+        <button class="btn btn-primary" type="submit">Post</button>
+      </div>
+      <p class="error" role="alert" data-error></p>
+    </div>
+  </form>
+  <div class="tabs" role="group" aria-label="Feed filter">
+    <button data-action="feed-tab" data-tab="everyone" aria-pressed="${App.feedTab === 'everyone'}">Everyone</button>
+    <button data-action="feed-tab" data-tab="following" aria-pressed="${App.feedTab === 'following'}">Following</button>
+  </div>
+  <div class="feed" id="feed-list">${feedListHtml()}</div>` };
+}
+
+/* ----- Explore ----- */
+function personRow(u) {
+  const me = App.user, self = u.id === me.id, f = me.following.includes(u.id);
+  return `<div class="person">${avatar(u, 44)}
+    <a class="person-name" href="${esc(profileHref(u.username))}"><strong>${esc(u.displayName)}</strong><span>@${esc(u.username)}</span></a>
+    ${self ? '' : `<button class="btn ${f ? 'btn-ghost' : 'btn-primary'} sm" data-action="follow" data-id="${u.id}" aria-pressed="${f}">${f ? 'Following' : 'Follow'}</button>`}</div>`;
+}
+function suggestions() {
+  const me = App.user;
+  const list = DB.users().filter(u => u.id !== me.id && !me.following.includes(u.id) && u.settings.discoverable).slice(0, 3);
+  if (!list.length) return '';
+  return `<section class="card panel" aria-labelledby="sg-h"><h2 id="sg-h">People to follow</h2>${list.map(personRow).join('')}
+    <small>Lia, Ramon, Tala and Jun are sample accounts.</small></section>`;
+}
+function exploreResults(q) {
+  q = q.trim().toLowerCase();
+  const me = App.user, users = DB.users(), posts = DB.posts().filter(p => canSee(p, me, users));
+  if (!q) {
+    const counts = {};
+    posts.forEach(p => (p.text.match(/#[\p{L}\p{N}_]{1,40}/gu) || []).forEach(t => { t = t.toLowerCase(); counts[t] = (counts[t] || 0) + 1; }));
+    const tags = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const people = users.filter(u => u.id !== me.id && u.settings.discoverable);
+    return `<h2>Topics people are using</h2>
+      ${tags.length ? `<div class="tag-list">${tags.map(([t, n]) => `<a href="#/explore?q=${encodeURIComponent(t)}">${esc(t)} <small>${n}</small></a>`).join('')}</div>` : '<p class="muted">No topics yet. Add a #tag to a post.</p>'}
+      <h2 style="margin-top:1.2em">People</h2>
+      <div class="card list-card">${people.length ? people.map(personRow).join('') : '<p class="muted" style="padding:14px 0">No one else is discoverable yet.</p>'}</div>`;
+  }
+  const people = users.filter(u => (u.settings.discoverable || u.id === me.id) &&
+    (u.username.toLowerCase().includes(q.replace(/^@/, '')) || u.displayName.toLowerCase().includes(q) || u.bio.toLowerCase().includes(q)));
+  const found = posts.filter(p => p.text.toLowerCase().includes(q)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 30);
+  return `<h2>People</h2>
+    ${people.length ? `<div class="card list-card">${people.map(personRow).join('')}</div>` : '<p class="muted">No people match that search.</p>'}
+    <h2 style="margin-top:1.2em">Posts</h2>
+    ${found.length ? `<div class="feed">${found.map(p => renderPost(p, users, me)).join('')}</div>` : '<p class="muted">No posts match that search.</p>'}`;
+}
+function pageExplore(params) {
+  const q = params.get('q') || '';
+  return { title: 'Explore', active: 'explore', rail: true, html: `
+  <h1 class="page-title">Explore</h1>
+  <form role="search" data-form="search"><label class="sr" for="q">Search people, posts or tags</label>
+    <input id="q" name="q" type="search" value="${esc(q)}" placeholder="Search people, posts or #tags" autocomplete="off"></form>
+  <div id="explore-results" style="display:grid;gap:12px">${exploreResults(q)}</div>` };
+}
+
+/* ----- Vault (private notes) ----- */
+function notesHtml() {
+  const list = DB.notes().filter(n => n.userId === App.user.id).sort((a, b) => (b.pinned - a.pinned) || (b.createdAt - a.createdAt));
+  if (!list.length) return `<div class="card empty">${icon('vault')}<h3>Your vault is empty</h3><p>Write a note above. Only you can read what goes in here.</p></div>`;
+  return list.map(n => `<article class="card note-card" data-note="${n.id}">
+    <div class="meta"><span class="sub">${relTime(n.createdAt)}</span><span class="spacer"></span>
+      <button class="icon-btn" data-action="note-pin" data-id="${n.id}" aria-pressed="${!!n.pinned}" aria-label="${n.pinned ? 'Unpin note' : 'Pin note'}">${icon('pin')}</button>
+      <button class="icon-btn danger" data-action="note-delete" data-id="${n.id}" aria-label="Delete note">${icon('trash')}</button></div>
+    <p>${esc(n.text)}</p></article>`).join('');
+}
+function pageVault() {
+  return { title: 'Vault', active: 'vault', html: `
+  <h1 class="page-title">Vault</h1>
+  <p class="muted" style="margin:0">Private notes that only you can read. They never appear on your profile, in the feed or in search.</p>
+  <form class="card setting stack" data-form="note">
+    <div class="field"><label for="note-text">New note</label>
+      <textarea id="note-text" name="text" rows="4" maxlength="${MAX_NOTE}" placeholder="Write something just for you"></textarea></div>
+    <p class="error" role="alert" data-error></p>
+    <div><button class="btn btn-primary" type="submit">Save to vault</button></div>
+  </form>
+  <div class="feed" id="note-list">${notesHtml()}</div>` };
+}
+
+/* ----- Profile ----- */
+function pageProfile(name) {
+  const me = App.user, users = DB.users();
+  const p = name ? users.find(u => u.username.toLowerCase() === name.toLowerCase()) : me;
+  if (!p) return pageNotFound('That profile doesn\'t exist.');
+  const self = p.id === me.id, followers = users.filter(u => u.following.includes(p.id)).length;
+  const hide = !self && p.settings.hideCounts, isF = me.following.includes(p.id);
+  const locked = !self && p.settings.privateAccount && !isF;
+  const posts = DB.posts().filter(x => x.authorId === p.id && (self || !x.anon) && canSee(x, me, users)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+  const stat = n => hide ? 'Hidden' : n;
+  return { title: p.displayName, crumb: 'Profile', active: self ? 'profile' : '', rail: true, html: `
+  <article class="card profile">
+    <div class="banner" style="background:linear-gradient(135deg,hsl(${p.hue} 50% 28%),hsl(${(p.hue + 55) % 360} 55% 42%))"></div>
+    <div class="profile-body">
+      <div class="profile-top">${avatar(p, 80)}
+        ${self ? '<button class="btn btn-ghost" data-action="edit-profile">Edit profile</button>'
+               : `<button class="btn ${isF ? 'btn-ghost' : 'btn-primary'}" data-action="follow" data-id="${p.id}" aria-pressed="${isF}">${isF ? 'Following' : 'Follow'}</button>`}</div>
+      <h1>${esc(p.displayName)}</h1>
+      <span class="handle">@${esc(p.username)}${p.settings.privateAccount ? ' &nbsp;Private account' : ''}</span>
+      ${p.bio ? `<p class="bio">${esc(p.bio)}</p>` : (self ? '<p class="muted">Add a short bio so people know who you are.</p>' : '')}
+      <ul class="stats"><li><strong>${posts.length}</strong> posts</li><li><strong>${stat(followers)}</strong> followers</li>
+        <li><strong>${stat(p.following.length)}</strong> following</li><li>Joined ${fmtDate(p.createdAt)}</li></ul>
+    </div>
+  </article>
+  <h2 class="page-title">Posts</h2>
+  <div class="feed">${locked
+    ? `<div class="card empty">${icon('lock')}<h3>This account is private</h3><p>Follow @${esc(p.username)} to see their posts.</p></div>`
+    : posts.length ? posts.map(x => renderPost(x, users, me)).join('')
+      : `<div class="card empty"><h3>No posts yet</h3><p>${self ? 'Your posts will show up here.' : 'Nothing to show yet.'}</p></div>`}</div>` };
+}
+function editProfileDialog() {
+  const u = App.user;
+  openDialog(`<div class="dlg-body"><h2 id="dlg-title">Edit profile</h2>
+    <form data-form="edit-profile" class="stack">
+      <div class="range-row" id="hue-preview">${avatar(u, 56)}
+        <div class="field" style="flex:1"><label for="e-hue">Avatar colour</label><input id="e-hue" name="hue" type="range" min="0" max="359" value="${u.hue}"></div></div>
+      <div class="field"><label for="e-name">Display name</label><input id="e-name" name="displayName" type="text" maxlength="40" value="${esc(u.displayName)}" required></div>
+      <div class="field"><label for="e-bio">Bio</label><textarea id="e-bio" name="bio" maxlength="${MAX_BIO}" rows="3">${esc(u.bio)}</textarea><small>Up to ${MAX_BIO} characters.</small></div>
+      <p class="error" role="alert" data-error></p>
+      <div class="dlg-actions"><button type="button" class="btn btn-ghost" data-action="dlg-close" data-value="cancel">Cancel</button>
+      <button type="submit" class="btn btn-primary">Save changes</button></div>
+    </form></div>`);
+}
+
+/* ----- Settings / Privacy center ----- */
+function pageSettings() {
+  const u = App.user, s = u.settings, bytes = store.bytes(), theme = store.get('theme', 'dark');
+  const sw = (key, label, help) => `<label class="row"><span><strong>${label}</strong><small>${help}</small></span>
+    <input type="checkbox" class="switch" data-setting="${key}" ${s[key] ? 'checked' : ''}></label>`;
+  const sel = (v, cur, l) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
+  return { title: 'Privacy center', active: 'settings', html: `
+  <h1 class="page-title">Privacy center</h1>
+  <section class="card setting" aria-labelledby="st-vis"><h2 id="st-vis">Who sees what</h2>
+    ${sw('privateAccount', 'Private account', 'Only people who follow you can see your public posts.')}
+    ${sw('discoverable', 'Show me in Explore', 'Turn off to hide yourself from search and suggestions.')}
+    ${sw('hideCounts', 'Hide my follower counts', 'Other people see "Hidden" instead of the numbers.')}
+    <label class="row"><span><strong>Default audience for new posts</strong><small>You can change it on each post.</small></span>
+      <select data-setting="defaultVisibility">${sel('public', s.defaultVisibility, 'Public')}${sel('followers', s.defaultVisibility, 'Followers only')}${sel('me', s.defaultVisibility, 'Only me')}</select></label>
+  </section>
+  <section class="card setting" aria-labelledby="st-exp"><h2 id="st-exp">Posts that expire</h2>
+    <label class="row"><span><strong>Delete my posts automatically</strong><small>Checked each time you open ${BRAND}. Deleted posts can't be recovered.</small></span>
+      <select data-setting="autoDeleteDays">${sel(0, s.autoDeleteDays, 'Never')}${sel(7, s.autoDeleteDays, 'After 7 days')}${sel(30, s.autoDeleteDays, 'After 30 days')}${sel(90, s.autoDeleteDays, 'After 90 days')}</select></label>
+  </section>
+  <section class="card setting" aria-labelledby="st-pw"><h2 id="st-pw">Password</h2>
+    <form data-form="change-pw" class="stack" style="max-width:420px">
+      <div class="field"><label for="p-cur">Current password</label><input id="p-cur" name="current" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="p-new">New password</label><input id="p-new" name="password" type="password" autocomplete="new-password" required><small>Any characters you like.</small></div>
+      <div class="field"><label for="p-new2">Confirm new password</label><input id="p-new2" name="confirm" type="password" autocomplete="new-password" required></div>
+      <p class="error" role="alert" data-error></p>
+      <div><button class="btn btn-ghost" type="submit">Change password</button></div>
+    </form>
+  </section>
+  <section class="card setting" aria-labelledby="st-look"><h2 id="st-look">Appearance</h2>
+    <label class="row"><span><strong>Theme</strong><small>Saved on this device.</small></span>
+      <select data-theme-select>${sel('dark', theme, 'Dark')}${sel('light', theme, 'Light')}${sel('system', theme, 'Match my device')}</select></label>
+  </section>
+  <section class="card setting" aria-labelledby="st-data"><h2 id="st-data">Your data</h2>
+    <p>Everything ${BRAND} stores for everyone on this device takes up <strong>${fmtBytes(bytes)}</strong> of roughly 5 MB.</p>
+    <progress max="${QUOTA}" value="${bytes}" aria-label="Storage used"></progress>
+    <div class="btn-row">
+      <button class="btn btn-ghost" data-action="export">${icon('download')}Download my data</button>
+      <button class="btn btn-danger-ghost" data-action="delete-posts">Delete all my posts</button>
+      <button class="btn btn-danger-ghost" data-action="empty-vault">Empty my vault</button>
+    </div>
+  </section>
+  <section class="card setting" aria-labelledby="st-acc"><h2 id="st-acc">Account</h2>
+    <div class="btn-row" style="margin-top:0">
+      <button class="btn btn-ghost" data-action="logout">${icon('logout')}Log out</button>
+      <button class="btn btn-danger-ghost" data-action="delete-account">Delete my account</button>
+      <button class="btn btn-danger-ghost" data-action="reset-all">Erase everything on this device</button>
+    </div>
+  </section>` };
+}
+
+/* ----- About ----- */
+function pageAbout() {
+  return { title: 'About us', active: 'about', html: `
+  <div class="prose">
+    <h1>About ${BRAND}</h1>
+    <p class="lead">A sanctuary is a safe place. We wanted somewhere to share ideas that isn't built to watch you.</p>
+    <h2>Why we built it</h2>
+    <p>AI systems learn from what people post, and most platforms treat your words as raw material. ${BRAND} starts from the opposite idea: your words belong to you. This prototype shows what a social app looks like when it asks for as little as possible.</p>
+    <blockquote class="quote">"I think, therefore I am."<cite>René Descartes</cite></blockquote>
+    <p>Thinking for yourself, and saying it freely, is worth protecting. That is the point of the project.</p>
+    <h2>What we do about privacy</h2>
+    <ul>
+      <li><strong>No server.</strong> It's a static app. There is nowhere to send your data.</li>
+      <li><strong>No outside requests.</strong> A strict security policy blocks every connection, so even a bug couldn't leak data online.</li>
+      <li><strong>Minimal accounts.</strong> A username and password. No email, phone number or real name.</li>
+      <li><strong>Your choice of audience.</strong> Public, followers-only or only-me posts, anonymous posting, private accounts, and auto-delete.</li>
+      <li><strong>A private vault</strong> for notes no one else can read.</li>
+      <li><strong>Hashed passwords</strong> with a random salt (PBKDF2 and SHA-256).</li>
+      <li><strong>Escaped content.</strong> Everything people type is shown as plain text, never run as code.</li>
+    </ul>
+    <h2>What it can't do (the honest part)</h2>
+    <ul>
+      <li>Data lives in your browser's storage and isn't encrypted. Someone using your browser profile could read it.</li>
+      <li>Accounts exist only on this device, so your phone won't show the same posts.</li>
+      <li>"Anonymous" hides your name from other users in the app, not from whoever can open the browser's storage.</li>
+      <li>With no server there is no password reset and no moderation.</li>
+    </ul>
+    <h2>Built with</h2>
+    <p>HTML, CSS and vanilla JavaScript. No frameworks, libraries or build step. Made as a midterm project in web development. See the <a href="#/docs">Docs</a> for how the code is organised.</p>
+    <h2>Questions</h2>
+    <details><summary>Where are my posts stored?</summary><p>In your browser's localStorage, under keys that start with "sanctuary:". You can view the size and erase it from the Privacy center.</p></details>
+    <details><summary>Who are Lia, Ramon, Tala and Jun?</summary><p>Sample accounts created on first launch so the feed isn't empty. They have no passwords, so nobody can log in as them.</p></details>
+    <details><summary>Is the app tracking me?</summary><p>No. The "On this device" panel counts outside requests and cookies live, and both should read zero.</p></details>
+    <details><summary>Could this be used for a real community?</summary><p>Not yet. A real network needs a server people trust and end-to-end encryption. This is a prototype for learning.</p></details>
+  </div>` };
+}
+
+/* ----- Docs ----- */
+function pageDocs() {
+  return { title: 'Documentation', crumb: 'Docs', active: 'docs', wide: true, html: `
+  <div class="docs">
+    <nav aria-label="Documentation sections">
+      <a href="#/docs" data-scroll="d-overview">Overview</a><a href="#/docs" data-scroll="d-run">Run it</a>
+      <a href="#/docs" data-scroll="d-routes">Pages and routes</a><a href="#/docs" data-scroll="d-structure">Repository structure</a>
+      <a href="#/docs" data-scroll="d-data">Data model</a><a href="#/docs" data-scroll="d-security">Security</a>
+      <a href="#/docs" data-scroll="d-code">Code map</a><a href="#/docs" data-scroll="d-next">Limits and next steps</a>
+    </nav>
+    <div class="prose">
+      <h1>Documentation</h1>
+      <section id="d-overview"><h2>Overview</h2>
+        <p>${BRAND} is a multi-page social media prototype built with HTML, CSS and vanilla JavaScript only. There is no backend, database or API. All state is stored in <code>localStorage</code> in the visitor's browser.</p>
+        <p>This build puts everything in one <code>sanctuary.html</code> file. Each "page" is a route handled by a small hash-based router, so the app stays static and works from a double-click.</p></section>
+
+      <section id="d-run"><h2>Run it</h2>
+        <ol><li>Open <code>sanctuary.html</code> in a modern browser.</li><li>Choose <strong>Sign up</strong>. After creating an account you land in the feed.</li>
+        <li>To start fresh: <strong>Privacy center, Erase everything on this device</strong>.</li></ol>
+        <p>Data is per browser and per address. Opening the file from another folder or server counts as a different site with its own data.</p></section>
+
+      <section id="d-routes"><h2>Pages and routes</h2>
+        <div class="table-wrap"><table>
+          <tr><th>Route</th><th>Page</th><th>Login needed</th><th>What it does</th></tr>
+          <tr><td><code>#/</code></td><td>Home</td><td>No</td><td>Overview, live status pill, diagram of local-only data flow.</td></tr>
+          <tr><td><code>#/login</code></td><td>Log in</td><td>No</td><td>Checks the password hash, slows repeated failures, optional "keep me logged in".</td></tr>
+          <tr><td><code>#/signup</code></td><td>Sign up</td><td>No</td><td>Validates input, stores a salted hash, logs the user in.</td></tr>
+          <tr><td><code>#/feed</code></td><td>Main feed</td><td>Yes</td><td>Compose (audience, anonymous), Everyone/Following tabs, likes, comments, delete.</td></tr>
+          <tr><td><code>#/explore</code></td><td>Explore</td><td>Yes</td><td>Search people, posts and #tags; follow people.</td></tr>
+          <tr><td><code>#/vault</code></td><td>Vault</td><td>Yes</td><td>Private notes: add, pin, delete. Visible only to the owner.</td></tr>
+          <tr><td><code>#/profile/:username</code></td><td>Profile</td><td>Yes</td><td>Banner, bio, counts, follow button, that person's posts; edit your own.</td></tr>
+          <tr><td><code>#/settings</code></td><td>Privacy center</td><td>Yes</td><td>Visibility switches, auto-delete, password, theme, export, delete.</td></tr>
+          <tr><td><code>#/about</code></td><td>About us</td><td>No</td><td>Mission, privacy approach, honest limits, FAQ.</td></tr>
+          <tr><td><code>#/docs</code></td><td>Docs</td><td>No</td><td>This page.</td></tr>
+          <tr><td>other</td><td>404</td><td>No</td><td>"Page not found" with a way back.</td></tr>
+        </table></div>
+        <p>Pages that need a login redirect to <code>#/login?next=…</code> and return you afterwards.</p></section>
+
+      <section id="d-structure"><h2>Repository structure</h2>
+        <p>The brief suggests a multi-file layout. This single file maps onto it like so:</p>
+<pre><code>.
+├── index.html            &lt;- pageHome() + shell()
+├── pages/
+│   ├── login.html        &lt;- pageLogin()
+│   ├── signup.html       &lt;- pageSignup()
+│   ├── feed.html         &lt;- pageFeed()
+│   ├── explore.html      &lt;- pageExplore()
+│   ├── vault.html        &lt;- pageVault()
+│   ├── profile.html      &lt;- pageProfile() + editProfileDialog()
+│   ├── settings.html     &lt;- pageSettings()
+│   ├── about.html        &lt;- pageAbout()
+│   └── docs.html         &lt;- pageDocs()
+├── src/
+│   ├── css/style.css     &lt;- the &lt;style&gt; block
+│   └── js/main.js        &lt;- the &lt;script&gt; block
+└── assets/img/           &lt;- unused: icons and logo are inline SVG</code></pre>
+        <p>To split it, copy the style block into <code>style.css</code> and the script block into <code>main.js</code>, then link them. If you serve separate files, add <code>'self'</code> to <code>style-src</code> and <code>script-src</code> in the Content-Security-Policy.</p></section>
+
+      <section id="d-data"><h2>Data model</h2>
+        <p>Everything is JSON under keys that start with <code>sanctuary:</code>.</p>
+        <div class="table-wrap"><table>
+          <tr><th>Key</th><th>Contents</th></tr>
+          <tr><td><code>sanctuary:users</code></td><td>id, username, displayName, bio, hue (avatar colour), createdAt, salt, hash, following (ids), settings.</td></tr>
+          <tr><td><code>sanctuary:posts</code></td><td>id, authorId, text, createdAt, visibility, anon, likes (ids), comments.</td></tr>
+          <tr><td><code>sanctuary:notes</code></td><td>Vault notes: id, userId, text, createdAt, pinned.</td></tr>
+          <tr><td><code>sanctuary:session</code></td><td>User id, only when "keep me logged in" is ticked. Otherwise it lives in sessionStorage.</td></tr>
+          <tr><td><code>sanctuary:theme</code></td><td>"dark", "light" or "system".</td></tr>
+          <tr><td><code>sanctuary:seeded</code></td><td>Flag so sample accounts are created once.</td></tr>
+        </table></div>
+        <p><strong>Visibility rules</strong> (<code>canSee()</code>): you always see your own posts. Public posts are visible to everyone, unless the author has a private account, then only followers. Followers posts need the viewer to follow the author. Only-me posts are never shown to others. Anonymous posts hide the author's name from everyone but the author. Vault notes are only ever loaded for their owner.</p></section>
+
+      <section id="d-security"><h2>Security and privacy design</h2>
+        <ul>
+          <li><strong>Content-Security-Policy:</strong> <code>default-src 'none'</code> and <code>connect-src 'none'</code>. The page can't fetch, load fonts or contact any other site.</li>
+          <li><strong>XSS protection:</strong> every user string passes through <code>esc()</code> before it enters HTML. #tags are linked after escaping.</li>
+          <li><strong>Passwords:</strong> <code>hashPw()</code> uses PBKDF2-SHA256, 150,000 rounds and a random per-user salt (Web Crypto API).</li>
+          <li><strong>No character rules:</strong> usernames and passwords accept any letters, numbers, symbols or spaces, with no length limit. Only empty values are rejected. Usernames match without regard to upper or lower case. Password strength is shown as advice and is not enforced.</li>
+          <li><strong>Brute-force slowdown:</strong> five wrong passwords lock that username for 30 seconds. It's client-side only, so it demonstrates the idea rather than giving real protection.</li>
+          <li><strong>Open-redirect guard:</strong> the <code>next</code> parameter is only accepted if it is an internal route.</li>
+          <li><strong>User control:</strong> private account, hidden counts, discoverability, auto-delete, export to JSON, delete posts, empty vault, delete account, erase device.</li>
+        </ul></section>
+
+      <section id="d-code"><h2>Code map</h2>
+        <div class="table-wrap"><table>
+          <tr><th>Section</th><th>Responsibility</th><th>Key names</th></tr>
+          <tr><td>1 Config</td><td>Brand name, limits, default settings, in-memory state</td><td><code>BRAND</code>, <code>DEFAULT_SETTINGS</code>, <code>App</code></td></tr>
+          <tr><td>2 Helpers</td><td>Escaping, ids, dates, icons</td><td><code>esc</code>, <code>rid</code>, <code>relTime</code>, <code>icon</code></td></tr>
+          <tr><td>3 Storage</td><td>localStorage wrapper with memory fallback; sessions</td><td><code>store</code>, <code>Session</code></td></tr>
+          <tr><td>4 Data layer</td><td>Users, posts, notes, visibility, auto-delete, sample data</td><td><code>DB</code>, <code>canSee</code>, <code>purgeExpired</code>, <code>seed</code></td></tr>
+          <tr><td>5 Security</td><td>Hashing, throttling, password strength</td><td><code>hashPw</code>, <code>lockedFor</code>, <code>pwScore</code></td></tr>
+          <tr><td>6 UI helpers</td><td>Toasts, dialogs, avatars, theme, device panel</td><td><code>toast</code>, <code>confirmBox</code>, <code>deviceCard</code></td></tr>
+          <tr><td>7 Page templates</td><td>One function per page returns its HTML</td><td><code>shell</code>, <code>pageFeed</code>, …</td></tr>
+          <tr><td>8 Actions and forms</td><td>Click, submit, input and change handlers</td><td><code>Actions</code>, <code>Forms</code></td></tr>
+          <tr><td>9 Router and boot</td><td>Hash router, route guards, focus management</td><td><code>render</code>, <code>init</code></td></tr>
+        </table></div>
+        <p><strong>How events work:</strong> buttons carry <code>data-action="name"</code> and forms carry <code>data-form="name"</code>. One listener per event type on the document finds the matching handler, so re-rendering never loses handlers.</p>
+        <p><strong>Accessibility:</strong> skip link, labelled fields, visible keyboard focus, focus moves to the page heading on navigation, live regions for errors and toasts, reduced-motion support, and dark and light themes.</p></section>
+
+      <section id="d-next"><h2>Limits and next steps</h2>
+        <ul><li>localStorage is unencrypted and per-device. A real version needs end-to-end encryption and sync.</li>
+        <li>Ideas: direct messages, image posts (as data URLs), a passphrase-locked vault, post editing, blocking and muting, notifications.</li></ul></section>
+    </div>
+  </div>` };
+}
+
+function pageNotFound(msg = 'We couldn\'t find that page.') {
+  return { title: 'Not found', crumb: 'Not found', active: '', html: `
+  <div class="card empty"><h1>Page not found</h1><p>${esc(msg)}</p>
+  <a class="btn btn-primary" href="${App.user ? '#/feed' : '#/'}">${App.user ? 'Back to your feed' : 'Back to home'}</a></div>` };
+}
+
+/* ---------------------------------------------------------------------
+   8. ACTIONS & FORMS — event delegation
+   --------------------------------------------------------------------- */
+function refreshPost(id, focusAction) {
+  const el = $(`[data-post="${id}"]`); if (!el) return;
+  const post = DB.posts().find(p => p.id === id);
+  if (!post) { el.remove(); return; }
+  const w = document.createElement('div'); w.innerHTML = renderPost(post, DB.users(), App.user);
+  el.replaceWith(w.firstElementChild);
+  if (focusAction) { const t = $(`[data-post="${id}"] [data-action="${focusAction}"]`); if (t) t.focus(); }
+}
+const refreshFeedList = () => { const b = $('#feed-list'); if (b) b.innerHTML = feedListHtml(); };
+const refreshNotes = () => { const b = $('#note-list'); if (b) b.innerHTML = notesHtml(); };
+
+function exportData() {
+  const me = App.user, posts = DB.posts().filter(p => p.authorId === me.id), comments = [];
+  DB.posts().forEach(p => p.comments.forEach(c => { if (c.authorId === me.id) comments.push({ postId: p.id, ...c }); }));
+  const notes = DB.notes().filter(n => n.userId === me.id);
+  const { hash, salt, ...profile } = me;                // never export the password hash
+  const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), profile, posts, comments, vaultNotes: notes }, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `${BRAND.toLowerCase()}-${me.username}-data.json`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500);
+  toast('Your data was downloaded.');
+}
+
+const Actions = {
+  skip(el, e) { e.preventDefault(); const m = $('#main'); if (m) m.focus(); },
+  'dlg-close'(el) { dlg.close(el.dataset.value || 'cancel'); },
+  'toggle-theme'() { store.set('theme', document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); applyTheme(); render({ keep: true }); },
+  'toggle-pw'(el) {
+    const i = $('#' + el.dataset.target); if (!i) return;
+    const show = i.type === 'password'; i.type = show ? 'text' : 'password';
+    el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-pressed', String(show));
+  },
+  logout() { Session.clear(); App.user = null; toast('You\'re logged out.'); location.hash = '#/'; },
+
+  like(el) {
+    const posts = DB.posts(), p = posts.find(x => x.id === el.dataset.id); if (!p) return;
+    const i = p.likes.indexOf(App.user.id); i >= 0 ? p.likes.splice(i, 1) : p.likes.push(App.user.id);
+    DB.savePosts(posts); refreshPost(p.id, 'like');
+  },
+  'toggle-comments'(el) {
+    const id = el.dataset.id; App.open.has(id) ? App.open.delete(id) : App.open.add(id);
+    const box = $('.comments', el.closest('[data-post]')); box.hidden = !App.open.has(id);
+    el.setAttribute('aria-expanded', String(!box.hidden)); if (!box.hidden) $('input', box).focus();
+  },
+  async 'delete-post'(el) {
+    if (!await confirmBox({ title: 'Delete this post?', body: 'This removes the post and its comments. It can\'t be undone.', confirm: 'Delete post', danger: true })) return;
+    DB.savePosts(DB.posts().filter(p => p.id !== el.dataset.id)); toast('Post deleted.'); render({ keep: true });
+  },
+  follow(el) {
+    const users = DB.users(), me = users.find(u => u.id === App.user.id), id = el.dataset.id, i = me.following.indexOf(id);
+    i >= 0 ? me.following.splice(i, 1) : me.following.push(id); DB.saveUsers(users);
+    const t = users.find(u => u.id === id); toast(i >= 0 ? `Unfollowed @${t.username}.` : `Following @${t.username}.`); render({ keep: true });
+  },
+  'feed-tab'(el) {
+    App.feedTab = el.dataset.tab; App.feedLimit = PAGE_SIZE;
+    $$('[data-action="feed-tab"]').forEach(b => b.setAttribute('aria-pressed', String(b === el))); refreshFeedList();
+  },
+  'load-more'() { App.feedLimit += PAGE_SIZE; refreshFeedList(); },
+  'edit-profile'() { editProfileDialog(); },
+  export() { exportData(); },
+
+  'note-pin'(el) {
+    const notes = DB.notes(), n = notes.find(x => x.id === el.dataset.id && x.userId === App.user.id); if (!n) return;
+    n.pinned = !n.pinned; DB.saveNotes(notes); refreshNotes();
+  },
+  async 'note-delete'(el) {
+    if (!await confirmBox({ title: 'Delete this note?', body: 'It will be removed from your vault for good.', confirm: 'Delete note', danger: true })) return;
+    DB.saveNotes(DB.notes().filter(n => !(n.id === el.dataset.id && n.userId === App.user.id))); refreshNotes(); toast('Note deleted.');
+  },
+  async 'empty-vault'() {
+    const c = DB.notes().filter(n => n.userId === App.user.id).length;
+    if (!c) return toast('Your vault is already empty.');
+    if (!await confirmBox({ title: `Delete ${c} note${c > 1 ? 's' : ''}?`, body: 'Everything in your vault will be removed for good.', confirm: 'Empty vault', danger: true })) return;
+    DB.saveNotes(DB.notes().filter(n => n.userId !== App.user.id)); toast('Your vault is empty.'); render({ keep: true });
+  },
+  async 'delete-posts'() {
+    const c = DB.posts().filter(p => p.authorId === App.user.id).length;
+    if (!c) return toast('You have no posts to delete.');
+    if (!await confirmBox({ title: `Delete ${c} post${c > 1 ? 's' : ''}?`, body: 'All your posts, including anonymous ones, will be removed for good.', confirm: 'Delete posts', danger: true })) return;
+    DB.savePosts(DB.posts().filter(p => p.authorId !== App.user.id)); toast('All your posts were deleted.'); render({ keep: true });
+  },
+  async 'delete-account'() {
+    if (!await confirmBox({ title: 'Delete your account?', body: 'Your profile, posts, comments, likes and vault notes will be erased from this device. This can\'t be undone.', confirm: 'Delete account', danger: true })) return;
+    const id = App.user.id;
+    DB.saveUsers(DB.users().filter(u => u.id !== id).map(u => ({ ...u, following: u.following.filter(f => f !== id) })));
+    DB.savePosts(DB.posts().filter(p => p.authorId !== id).map(p => ({ ...p, likes: p.likes.filter(l => l !== id), comments: p.comments.filter(c => c.authorId !== id) })));
+    DB.saveNotes(DB.notes().filter(n => n.userId !== id));
+    Session.clear(); App.user = null; toast('Your account was deleted.'); location.hash = '#/';
+  },
+  async 'reset-all'() {
+    if (!await confirmBox({ title: 'Erase everything on this device?', body: `Every account, post, note and setting ${BRAND} saved in this browser will be removed, including other people's accounts on this device.`, confirm: 'Erase everything', danger: true })) return;
+    store.clear(); SS.removeItem(PREFIX + 'session'); App.user = null; seed(); applyTheme(); toast('Everything was erased.'); location.hash = '#/';
+  }
+};
+
+const Forms = {
+  async login(f) {
+    const d = new FormData(f), err = $('[data-error]', f);
+    const username = String(d.get('username') || '').trim().toLowerCase(), pw = String(d.get('password') || '');
+    if (!username || !pw) { err.textContent = 'Enter your username and password.'; return; }
+    const wait = lockedFor(username);
+    if (wait) { err.textContent = `Too many tries. Wait ${wait} seconds and try again.`; return; }
+    const btn = $('button[type=submit]', f); btn.disabled = true;
+    const u = userByName(username);
+    const ok = u && u.hash !== '!' && (await hashPw(pw, u.salt)) === u.hash;
+    if (!u) await hashPw(pw, 'x');                     // similar timing when the user doesn't exist
+    btn.disabled = false;
+    if (!ok) { recordFail(username); err.textContent = 'The username or password is incorrect.'; return; }
+    delete App.fails[username]; Session.set(u.id, !!d.get('remember'));
+    const n = purgeExpired(u);
+    toast(n ? `Welcome back. ${n} expired post${n > 1 ? 's were' : ' was'} deleted.` : `Welcome back, ${u.displayName}.`);
+    const next = f.dataset.next;
+    location.hash = /^\/[a-z]/i.test(next) && !next.includes('//') ? '#' + next : '#/feed';
+  },
+  async signup(f) {
+    const d = new FormData(f), err = $('[data-error]', f), fail = m => { err.textContent = m; };
+    const displayName = String(d.get('displayName') || '').trim(), username = String(d.get('username') || '').trim();
+    const pw = String(d.get('password') || ''), pw2 = String(d.get('confirm') || '');
+    if (!displayName) return fail('Enter a display name.');
+    if (!username) return fail('Enter a username.');
+    if (userByName(username)) return fail('That username is taken. Try another one.');
+    if (!pw) return fail('Enter a password.');
+    if (pw !== pw2) return fail('The passwords don\'t match.');
+    if (!d.get('consent')) return fail(`Tick the box to confirm you understand how ${BRAND} stores data.`);
+    const btn = $('button[type=submit]', f); btn.disabled = true;
+    const salt = rid(), hash = await hashPw(pw, salt), users = DB.users();
+    const user = { id: rid(), username, displayName, bio: '', hue: Math.floor(Math.random() * 360), createdAt: Date.now(), salt, hash, following: [], settings: { ...DEFAULT_SETTINGS } };
+    users.push(user);
+    if (!DB.saveUsers(users)) { btn.disabled = false; return; }
+    Session.set(user.id, false); toast(`Welcome to ${BRAND}, ${displayName}.`); location.hash = '#/feed';
+  },
+  post(f) {
+    const d = new FormData(f), err = $('[data-error]', f), text = String(d.get('text') || '').trim();
+    if (!text) { err.textContent = 'Write something before you post.'; return; }
+    if (text.length > MAX_POST) { err.textContent = `Posts can be up to ${MAX_POST} characters.`; return; }
+    const anon = !!d.get('anon'), visibility = anon ? 'public' : (d.get('visibility') || 'public'), posts = DB.posts();
+    posts.push({ id: rid(), authorId: App.user.id, text, createdAt: Date.now(), visibility, anon, likes: [], comments: [] });
+    if (!DB.savePosts(posts)) return;
+    err.textContent = ''; f.reset();
+    $('#post-vis').disabled = false; $('#post-vis').value = App.user.settings.defaultVisibility;
+    $('#post-count').textContent = `0/${MAX_POST}`; refreshFeedList(); toast(anon ? 'Posted anonymously.' : 'Posted.');
+  },
+  comment(f) {
+    const text = String(new FormData(f).get('text') || '').trim(); if (!text) return;
+    const posts = DB.posts(), p = posts.find(x => x.id === f.dataset.id); if (!p) return;
+    p.comments.push({ id: rid(), authorId: App.user.id, text, createdAt: Date.now() });
+    DB.savePosts(posts); App.open.add(p.id); refreshPost(p.id);
+    const i = $(`#c-${p.id}`); if (i) i.focus();
+  },
+  note(f) {
+    const err = $('[data-error]', f), text = String(new FormData(f).get('text') || '').trim();
+    if (!text) { err.textContent = 'Write a note before saving.'; return; }
+    const notes = DB.notes(); notes.push({ id: rid(), userId: App.user.id, text, createdAt: Date.now(), pinned: false });
+    if (!DB.saveNotes(notes)) return;
+    err.textContent = ''; f.reset(); refreshNotes(); toast('Saved to your vault.');
+  },
+  'edit-profile'(f) {
+    const d = new FormData(f), err = $('[data-error]', f), displayName = String(d.get('displayName') || '').trim();
+    if (!displayName) { err.textContent = 'Enter a display name.'; return; }
+    const users = DB.users(), me = users.find(u => u.id === App.user.id);
+    me.displayName = displayName; me.bio = String(d.get('bio') || '').trim().slice(0, MAX_BIO); me.hue = Number(d.get('hue')) || 0;
+    if (!DB.saveUsers(users)) return;
+    dlg.close('ok'); toast('Profile saved.'); render({ keep: true });
+  },
+  async 'change-pw'(f) {
+    const d = new FormData(f), err = $('[data-error]', f);
+    const cur = String(d.get('current') || ''), pw = String(d.get('password') || ''), pw2 = String(d.get('confirm') || '');
+    const users = DB.users(), me = users.find(u => u.id === App.user.id);
+    if ((await hashPw(cur, me.salt)) !== me.hash) { err.textContent = 'Your current password is incorrect.'; return; }
+    if (!pw) { err.textContent = 'Enter a new password.'; return; }
+    if (pw !== pw2) { err.textContent = 'The new passwords don\'t match.'; return; }
+    me.salt = rid(); me.hash = await hashPw(pw, me.salt);
+    if (!DB.saveUsers(users)) return;
+    f.reset(); err.textContent = ''; toast('Password changed.');
+  },
+  search() { /* live search runs on input; Enter keeps focus here */ }
+};
+
+document.addEventListener('click', e => {
+  const sc = e.target.closest('[data-scroll]');
+  if (sc) { e.preventDefault(); const t = document.getElementById(sc.dataset.scroll);
+    if (t) { t.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); } return; }
+  const el = e.target.closest('[data-action]');
+  if (el && Actions[el.dataset.action]) Actions[el.dataset.action](el, e);
+});
+document.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-form]'); if (!f) return;
+  e.preventDefault(); const h = Forms[f.dataset.form]; if (h) h(f);
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'post-text') $('#post-count').textContent = `${t.value.length}/${MAX_POST}`;
+  if (t.matches('[data-strength]')) {
+    const s = pwScore(t.value), bar = $('#pw-bar'), txt = $('#pw-text');
+    const labels = ['Too short', 'Weak', 'Okay', 'Good', 'Strong'], colors = ['#E5646F', '#E5646F', '#E0A030', '#4DB880', '#34A56F'];
+    bar.style.width = (t.value ? (s + 1) * 20 : 0) + '%'; bar.style.background = colors[s];
+    txt.textContent = t.value ? `Strength: ${labels[s]}` : 'Use any characters you like. Longer is stronger.';
+  }
+  if (t.name === 'hue' && t.closest('#hue-preview')) $('#hue-preview .avatar').style.background = `hsl(${t.value} 45% 34%)`;
+  if (t.id === 'q') {
+    const box = $('#explore-results'); if (box) box.innerHTML = exploreResults(t.value);
+    history.replaceState(null, '', '#/explore' + (t.value.trim() ? '?q=' + encodeURIComponent(t.value.trim()) : ''));
+  }
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.id === 'post-anon') { const v = $('#post-vis'); v.disabled = t.checked; if (t.checked) v.value = 'public'; }  // anonymous = public
+  if (t.matches('[data-theme-select]')) { store.set('theme', t.value); applyTheme(); toast('Theme saved.'); return; }
+  if (t.dataset.setting) {
+    const key = t.dataset.setting, value = t.type === 'checkbox' ? t.checked : (key === 'autoDeleteDays' ? Number(t.value) : t.value);
+    const users = DB.users(), me = users.find(u => u.id === App.user.id);
+    if (key === 'autoDeleteDays' && value > 0) {         // warn before old posts disappear
+      const cutoff = Date.now() - value * 864e5, n = DB.posts().filter(p => p.authorId === me.id && p.createdAt < cutoff).length;
+      if (n && !await confirmBox({ title: `Delete ${n} older post${n > 1 ? 's' : ''}?`, body: `Turning this on removes your posts older than ${value} days right now.`, confirm: 'Turn on and delete', danger: true })) {
+        t.value = String(me.settings.autoDeleteDays); return;
+      }
+    }
+    me.settings[key] = value; DB.saveUsers(users); if (key === 'autoDeleteDays') purgeExpired(me); toast('Saved.');
+  }
+});
+
+/* ---------------------------------------------------------------------
+   9. ROUTER & BOOT
+   --------------------------------------------------------------------- */
+const root = $('#root');
+function parseHash() {
+  const raw = location.hash.slice(1) || '/', [path, qs] = raw.split('?');
+  return { parts: path.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } }), params: new URLSearchParams(qs || '') };
+}
+function render(opts = {}) {
+  const { parts, params } = parseHash();
+  App.user = currentUser();
+  if (Session.get() && !App.user) Session.clear();
+  const route = parts[0] || '';
+
+  // Route guards
+  if (['feed', 'explore', 'vault', 'profile', 'settings'].includes(route) && !App.user) {
+    location.replace('#/login?next=' + encodeURIComponent('/' + parts.map(encodeURIComponent).join('/'))); return;
+  }
+  if ((route === 'login' || route === 'signup') && App.user) { location.replace('#/feed'); return; }
+
+  let page;
+  switch (route) {
+    case '': page = pageHome(); break;
+    case 'login': page = pageLogin(params); break;
+    case 'signup': page = pageSignup(); break;
+    case 'feed': page = pageFeed(); break;
+    case 'explore': page = pageExplore(params); break;
+    case 'vault': page = pageVault(); break;
+    case 'profile': page = pageProfile(parts[1]); break;
+    case 'settings': page = pageSettings(); break;
+    case 'about': page = pageAbout(); break;
+    case 'docs': page = pageDocs(); break;
+    default: page = pageNotFound();
+  }
+  const y = window.scrollY;
+  root.innerHTML = shell(page);
+  document.title = `${page.title} | ${BRAND}`;
+  if (opts.keep) { window.scrollTo(0, y); return; }
+  window.scrollTo(0, 0);
+  const h = $('h1', root); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }   // focus the new page heading
+}
+function init() {
+  applyTheme(); seed();
+  const u = currentUser(); if (u) purgeExpired(u);
+  window.addEventListener('hashchange', () => { App.feedLimit = PAGE_SIZE; render(); });
+  render();
+}
+init();
+})();
+</script>
+</body>
+</html>
